@@ -1,5 +1,6 @@
 package io.github.gap19.flacker
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,17 +18,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Only a fresh launch from the notification opens the player; rotation or a theme
-        // change recreates the activity with the same intent and must not open it again.
+        // Only handle launch intents once; rotation or theme changes recreate with the same intent.
         if (savedInstanceState == null) handle(intent)
         setContent { FlackerRoot(model) }
         holdFirstFrame()
     }
 
-    /**
-     * Keep the system splash on screen until the saved shelf is shown, so the app never opens
-     * on an empty collection. A safety limit lets it draw anyway if loading takes unusually long.
-     */
     private fun holdFirstFrame() {
         val started = android.os.SystemClock.uptimeMillis()
         val content = findViewById<android.view.View>(android.R.id.content)
@@ -40,15 +36,24 @@ class MainActivity : ComponentActivity() {
         })
     }
 
-    override fun onNewIntent(intent: android.content.Intent) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handle(intent)
     }
 
-    private fun handle(intent: android.content.Intent?) {
-        if (intent?.getBooleanExtra(OPEN_NOW, false) != true) return
-        model.open(Screen.Now)
-        intent.removeExtra(OPEN_NOW)
-        setIntent(intent)
+    private fun handle(intent: Intent?) {
+        if (intent == null) return
+        if (intent.getBooleanExtra(OPEN_NOW, false)) {
+            model.open(Screen.Now, CoverOrigin.MINI_PLAYER)
+            intent.removeExtra(OPEN_NOW)
+            setIntent(intent)
+            return
+        }
+        if (intent.action == Intent.ACTION_VIEW) {
+            intent.data?.let { uri ->
+                model.openExternalUri(uri)
+                setIntent(Intent(Intent.ACTION_MAIN))
+            }
+        }
     }
 }

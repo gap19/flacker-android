@@ -24,6 +24,9 @@ val Sans = FontFamily(
     Font(R.font.source_sans_bold, FontWeight.Bold),
 )
 
+/** Lining tabular figures so track numbers, clocks and durations never jitter horizontally. */
+fun TextStyle.tabular(): TextStyle = copy(fontFeatureSettings = "tnum")
+
 private val Dark = darkColorScheme(
     primary = Color(0xFFE5AF87), onPrimary = Color(0xFF201710),
     primaryContainer = Color(0xFF3A2C22), onPrimaryContainer = Color(0xFFF3D4BE),
@@ -49,6 +52,21 @@ private val Light = lightColorScheme(
     surfaceContainer = Color(0xFFF1F4F5), surfaceContainerHigh = Color(0xFFF8FAFB),
     surfaceContainerHighest = Color(0xFFD7E1E4), surfaceContainerLow = Color(0xFFEDF1F2),
     outline = Color(0xFFB9C9CD), outlineVariant = Color(0xFFD3DDE0),
+)
+
+/** High-contrast light-on-dark glass scheme used inside `ArtworkStage` and `DarkGlassPanel` in both themes. */
+val StageColorScheme = darkColorScheme(
+    primary = Color(0xFFE5AF87), onPrimary = Color(0xFF201710),
+    primaryContainer = Color(0x33FFFFFF), onPrimaryContainer = Color(0xFFF5F8F8),
+    secondary = Color(0xFFEDF3F4), onSecondary = Color(0xFF112127),
+    secondaryContainer = Color(0x1CFFFFFF), onSecondaryContainer = Color(0xFFF5F8F8),
+    tertiary = Color(0xFFEDBD97), onTertiary = Color(0xFF201710),
+    background = Color(0xFF0E1112), onBackground = Color(0xFFF5F8F8),
+    surface = Color(0xB8091418), onSurface = Color(0xFFF5F8F8),
+    surfaceVariant = Color(0x16FFFFFF), onSurfaceVariant = Color(0xFFB9C9CF),
+    surfaceContainer = Color(0x99091418), surfaceContainerHigh = Color(0xCC0D1B20),
+    surfaceContainerHighest = Color(0x28FFFFFF), surfaceContainerLow = Color(0x88091418),
+    outline = Color(0x38FFFFFF), outlineVariant = Color(0x1AFFFFFF),
 )
 
 private val base = Typography()
@@ -80,7 +98,6 @@ fun FlackerTheme(theme: String, content: @Composable () -> Unit) {
     }
     val activity = androidx.activity.compose.LocalActivity.current as? androidx.activity.ComponentActivity
     androidx.compose.runtime.LaunchedEffect(dark) {
-        // Light status and navigation icons on the dark theme, dark icons on the light one.
         val style = if (dark) androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         else androidx.activity.SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
         activity?.enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)

@@ -6,7 +6,9 @@ import io.github.gap19.flacker.library.Track
 import io.github.gap19.flacker.playback.QueueShuffleOrder
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
@@ -54,6 +56,19 @@ class QueueTest {
         assertArrayEquals(intArrayOf(1, 0, 2), QueueShuffleOrder.restore(intArrayOf(1, 0, 2), 3)!!.indices())
         assertNull(QueueShuffleOrder.restore(intArrayOf(1, 0), 3))
         assertNull(QueueShuffleOrder.restore(intArrayOf(1, 1, 2), 3))
+    }
+
+    @Test fun shuffleNeedsAnchorMarksClearedQueuesOnly() {
+        val cleared = QueueShuffleOrder(intArrayOf(0, 1, 2), Random(3)).cloneAndClear() as QueueShuffleOrder
+        assertTrue(cleared.needsAnchor)
+        val replaced = cleared.cloneAndInsert(0, 5) as QueueShuffleOrder
+        assertTrue(replaced.needsAnchor)
+
+        val anchored = QueueShuffleOrder.startingAt(2, 5, Random(3))
+        assertFalse(anchored.needsAnchor)
+        val afterPlayNext = anchored.cloneAndInsert(3, 1) as QueueShuffleOrder
+        assertFalse(afterPlayNext.needsAnchor)
+        assertFalse(QueueShuffleOrder.restore(intArrayOf(2, 0, 1), 3)!!.needsAnchor)
     }
 
     @Test fun durableWritesReplaceAndReadBack() {

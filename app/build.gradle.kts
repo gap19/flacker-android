@@ -20,8 +20,8 @@ android {
         // FLAC is decoded by the platform MediaCodec, available from Android 8.1 (API 27).
         minSdk = 27
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.0"
+        versionCode = 4
+        versionName = "1.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

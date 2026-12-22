@@ -1,5 +1,6 @@
 package io.github.gap19.flacker.library
 
+import androidx.compose.runtime.Immutable
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -8,6 +9,7 @@ import java.util.Locale
  * One FLAC file. [path] is relative to its library root ("Artist/1994 - Album/01 - Song.flac")
  * and [uri] is the document the app may read; the library itself is never written.
  */
+@Immutable
 data class Track(
     val uri: String,
     val root: String,
@@ -42,6 +44,14 @@ data class Track(
     val byline: String get() = listOf(artist, album).filter { it.isNotBlank() }.joinToString(" · ")
     val fileName: String get() = path.substringAfterLast('/')
     val stem: String get() = fileName.substringBeforeLast('.')
+
+    /** Precomputed lowercase search haystack. */
+    val searchKey: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        "$title $artist $album".lowercase(Locale.ROOT)
+    }
+
+    /** Human-readable file size in MiB. */
+    val sizeMiB: String get() = String.format(Locale.ROOT, "%.2f MiB", size / (1024.0 * 1024.0))
 
     /** Disc subfolders (CD1, Disc 2) belong to the album folder above them. */
     val albumDir: String by lazy(LazyThreadSafetyMode.PUBLICATION) {
@@ -93,6 +103,7 @@ data class Track(
 private fun JSONObject.optDoubleOrNull(key: String): Double? =
     if (has(key)) optDouble(key).takeIf { it.isFinite() } else null
 
+@Immutable
 data class Album(
     val key: String,
     val title: String,
@@ -100,8 +111,13 @@ data class Album(
     val year: String,
     val tracks: List<Track>,
 ) {
-    val duration: Double get() = tracks.sumOf { it.duration }
+    val originalYear: String = tracks.firstOrNull()?.let { year(it.originalDate) }.orEmpty()
+    val artistLower: String = artist.lowercase(Locale.ROOT)
+    val titleLower: String = title.lowercase(Locale.ROOT)
+    val searchKey: String = "$artistLower $titleLower ${year.lowercase(Locale.ROOT)} ${originalYear.lowercase(Locale.ROOT)}"
+    val duration: Double = tracks.sumOf { it.duration }
     val cover: Track get() = tracks.first()
+    val coverOrNull: Track? get() = tracks.firstOrNull()
 }
 
 fun khz(rate: Int): String {

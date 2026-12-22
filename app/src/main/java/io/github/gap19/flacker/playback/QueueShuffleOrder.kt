@@ -11,7 +11,11 @@ import kotlin.random.Random
  * [startingAt] puts the chosen track first so no part of the queue is skipped.
  */
 @androidx.annotation.OptIn(markerClass = [UnstableApi::class])
-class QueueShuffleOrder(private val order: IntArray, private val random: Random = Random.Default) : ShuffleOrder {
+class QueueShuffleOrder(
+    private val order: IntArray,
+    private val random: Random = Random.Default,
+    val needsAnchor: Boolean = false,
+) : ShuffleOrder {
     private val position = IntArray(order.size).also { p -> order.forEachIndexed { at, i -> p[i] = at } }
 
     /** Indices in shuffled order. */
@@ -25,20 +29,20 @@ class QueueShuffleOrder(private val order: IntArray, private val random: Random 
 
     override fun cloneAndInsert(insertionIndex: Int, insertionCount: Int): ShuffleOrder {
         val added = IntArray(insertionCount) { insertionIndex + it }
-        if (order.isEmpty()) return QueueShuffleOrder(added.also { it.shuffle(random) }, random)
+        if (order.isEmpty()) return QueueShuffleOrder(added.also { it.shuffle(random) }, random, needsAnchor = needsAnchor)
         val shifted = order.map { if (it >= insertionIndex) it + insertionCount else it }.toMutableList()
         val at = if (insertionIndex > 0) position[insertionIndex - 1] + 1 else 0
         shifted.addAll(at, added.toList())
-        return QueueShuffleOrder(shifted.toIntArray(), random)
+        return QueueShuffleOrder(shifted.toIntArray(), random, needsAnchor = false)
     }
 
     override fun cloneAndRemove(indexFrom: Int, indexToExclusive: Int): ShuffleOrder {
         val n = indexToExclusive - indexFrom
         val kept = order.filter { it < indexFrom || it >= indexToExclusive }.map { if (it >= indexToExclusive) it - n else it }
-        return QueueShuffleOrder(kept.toIntArray(), random)
+        return QueueShuffleOrder(kept.toIntArray(), random, needsAnchor = false)
     }
 
-    override fun cloneAndClear(): ShuffleOrder = QueueShuffleOrder(IntArray(0), random)
+    override fun cloneAndClear(): ShuffleOrder = QueueShuffleOrder(IntArray(0), random, needsAnchor = true)
 
     companion object {
         /** A fresh random order of [length] items that begins with [first]. */

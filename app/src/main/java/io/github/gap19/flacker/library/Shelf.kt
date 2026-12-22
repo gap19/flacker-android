@@ -33,7 +33,7 @@ object ShelfStore {
         if (input.readInt() != MAGIC || input.readInt() != VERSION) throw IOException("Unknown shelf format")
         List(input.readInt()) {
             val key = input.readUTF(); val title = input.readUTF(); val artist = input.readUTF(); val year = input.readUTF()
-            Album(key, title, artist, year, List(input.readInt()) { read(input) })
+            Album(key, title, artist, year, List(input.readInt()) { readTrack(input) })
         }
     }
 
@@ -44,14 +44,14 @@ object ShelfStore {
             for (a in albums) {
                 out.text(a.key); out.text(a.title); out.text(a.artist); out.text(a.year)
                 out.writeInt(a.tracks.size)
-                a.tracks.forEach { write(out, it) }
+                a.tracks.forEach { writeTrack(out, it) }
             }
         }
         return bytes.toByteArray()
     }
 
     // writeUTF holds up to 64 KiB of modified UTF-8; metadata longer than that is cut, not lost from the index.
-    private fun DataOutputStream.text(s: String) = writeUTF(if (s.length > 16_000) s.take(16_000) else s)
+    internal fun DataOutputStream.text(s: String) = writeUTF(if (s.length > 16_000) s.take(16_000) else s)
 
     private fun DataOutputStream.optional(v: Double?) {
         writeBoolean(v != null); if (v != null) writeDouble(v)
@@ -59,7 +59,7 @@ object ShelfStore {
 
     private fun DataInputStream.optional(): Double? = if (readBoolean()) readDouble() else null
 
-    private fun write(out: DataOutputStream, t: Track) = with(out) {
+    internal fun writeTrack(out: DataOutputStream, t: Track) = with(out) {
         text(t.uri); text(t.root); text(t.path); text(t.title); text(t.artist); text(t.albumArtist); text(t.album)
         text(t.date); text(t.originalDate); text(t.releaseId)
         writeInt(t.genres.size); t.genres.forEach { text(it) }
@@ -69,7 +69,7 @@ object ShelfStore {
         writeBoolean(t.hasCover); writeBoolean(t.hasLyrics)
     }
 
-    private fun read(input: DataInputStream): Track = with(input) {
+    internal fun readTrack(input: DataInputStream): Track = with(input) {
         Track(
             uri = readUTF(), root = readUTF(), path = readUTF(), title = readUTF(), artist = readUTF(),
             albumArtist = readUTF(), album = readUTF(), date = readUTF(), originalDate = readUTF(), releaseId = readUTF(),

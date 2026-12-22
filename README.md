@@ -11,9 +11,10 @@ FLACker is a native Android music player for personal FLAC libraries, written in
 - **Library:** pick one or more folders; only FLAC headers, tags and covers are read. Hidden folders and folders starting with `_` are skipped. Albums, artists, tracks and favorites with search, filters (genre, edition or original year, resolution, favorites), sorting and "shuffle a whole album".
 - **Cached library:** folders are read once when you add them; after that the app opens straight onto your saved shelf, with albums and covers already in place. **Refresh library** looks for new files only: album folders unchanged since the last scan are reused, and folders are checked in parallel. Optionally, Preferences can refresh every time the app starts (off by default) — never when you just return to the app, for example while music plays. **Re-read all files** checks every file again, for example after editing tags in place.
 - **Album order:** follows `playlist.m3u8` / `playlist.m3u` in the album folder; otherwise disc, track number and path. Editions stay separate and `CD1`/`Disc 2` subfolders join their album.
-- **Playback:** background playback with the system media notification, lock-screen and headset controls; gapless queues, repeat and shuffle (starting from the chosen track), "play next" that really plays next, ReplayGain by track or album that never amplifies above the peak.
-- **Now playing:** lyrics, queue (reorder and remove) and audio details tabs, plus **Focus Mode** — full-screen artwork, timeline and transport, optionally keeping the screen on.
-- **Booklets:** images from `Artwork`, `Booklet`, `Covers`, `Scans` or `Images` folders with pinch and double-tap zoom; PDFs open in your PDF reader.
+- **Playback:** background playback with the system media notification (with favorite toggle), lock-screen and headset controls; gapless queues, repeat (manual Next advances during Repeat One) and shuffle (starting from the chosen track), "play next" that really plays next, ReplayGain by track or album that never amplifies above the peak, sleep timer (end of album, end of track, or 15–90 min with gentle fade-out), and opening external `.flac` / `.m3u` / `.m3u8` files.
+- **Now playing:** atmospheric stage with pre-blurred 128 px backdrops and dark-glass panels for lyrics (with in-lyrics search and width options), queue (reorder, remove with Undo, save/load local M3U8 playlists) and audio details (active output route, edition details sheet with copy, optional zero-copy stereo Peak/RMS meter), plus **Focus Mode** with favorite, sleep timer, lyrics and queue on demand.
+- **Playlists & history:** local saved M3U8 playlists (play, append, delete with Undo, import/export) and optional **Recently played** history (off by default, up to 500 listens), stored privately apart from your music.
+- **Booklets:** embedded cover, categorized images from `Artwork`, `Booklet`, `Covers`, `Scans` or `Images` folders, thumbnail strip, remembered page per album, `album.txt`/`album.json` notes, focal-point pinch and double-tap zoom; PDFs open in your PDF reader.
 - **Lyrics:** embedded in the FLAC or in a `.txt` / `.lrc` with the same name (UTF-8, UTF-16, Latin-1); timestamps are hidden, nothing is synchronized.
 - **Robust:** unplayable files are skipped with a notice, the queue and position survive restarts, state files are written atomically, and landscape, large text and the system dark/light theme are supported.
 
@@ -21,15 +22,15 @@ Android may resample audio to the output device rate; FLACker does not claim bit
 
 ## Install
 
-Requires Android 8.1 (API 27) or newer. Download [`dist/FLACker-1.0.0.apk`](dist/) and check it against `dist/SHA256SUMS`, then either open it on the phone (allow installs from your file manager) or install from a computer with USB debugging enabled:
+Requires Android 8.1 (API 27) or newer. Download [`dist/FLACker-1.1.0.apk`](dist/) and check it against `dist/SHA256SUMS`, then either open it on the phone (allow installs from your file manager) or install from a computer with USB debugging enabled:
 
 ```sh
-adb install dist/FLACker-1.0.0.apk
+adb install dist/FLACker-1.1.0.apk
 ```
 
 Open FLACker, tap **Choose music folder** and select the folder that holds your FLAC files.
 
-Release APKs are signed with certificate SHA-256 `cc10d677577f3beff733d3013b643b5e0a9ec4841fca68d11a0a5c7effe5c305`. Android only installs updates signed with the same key.
+Release APKs are signed with certificate SHA-256 `f6097c10a7bf8167d1ee2707ba666b52380300477d9586f138b4db0ee66dd65d`. Android only installs updates signed with the same key.
 
 ## Build from source
 
@@ -55,7 +56,7 @@ Without it, `assembleRelease` produces an unsigned APK.
 
 ## Your data
 
-Folders, favorites and preferences are kept in `state.json`; queue, position, modes and shuffle order in `queue.json`, both in the app's private storage and written with `AtomicFile`. Android backup includes only `state.json`. After restoring on a new phone, Android does not restore folder permissions: FLACker warns you and the folders must be picked again in Preferences.
+Folders, favorites and preferences are kept in `state.json`; the library index and shelf in `library.bin` and `shelf.bin`; the queue, position, modes and shuffle order in `queue.bin`; saved playlists in `playlists/*.m3u8`; and optional listening history in `history.json` — all in the app's private storage and written with `AtomicFile`. Android backup includes only `state.json`. After restoring on a new phone, Android does not restore folder permissions: FLACker warns you and the folders must be picked again in Preferences.
 
 ## Disclaimer
 

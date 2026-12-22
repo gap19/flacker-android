@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import androidx.core.net.toUri
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -13,6 +14,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * A child of a library folder, remembered so covers, lyrics and scans need no new queries.
@@ -153,7 +155,9 @@ class Scanner(private val context: Context) {
         private val readers = Executors.newFixedThreadPool(READERS)
         private val reads = ConcurrentLinkedQueue<Future<*>>()
         private val outstanding = AtomicInteger()
-        private val idle = Object()
+        private val lastReportMs = AtomicLong(0L)
+        private val idleLock = java.util.concurrent.locks.ReentrantLock()
+        private val idleCond = idleLock.newCondition()
         @Volatile private var failure: Throwable? = null
 
         init {
@@ -178,18 +182,21 @@ class Scanner(private val context: Context) {
                 submit(Pending(tree, root, rootId, "", 0))
             }
             // Wait for every folder, checking for cancellation now and then.
-            synchronized(idle) {
+            idleLock.lock()
+            try {
                 while (outstanding.get() > 0 && failure == null) {
                     if (cancelled()) return partial()
-                    idle.wait(100)
+                    idleCond.await(100, java.util.concurrent.TimeUnit.MILLISECONDS)
                 }
+            } finally {
+                idleLock.unlock()
             }
             failure?.let { throw it }
             for (r in reads) {
                 if (cancelled()) return partial()
                 r.get()
             }
-            report()
+            report(force = true)
             // Parallel work finishes in any order; keep the index deterministic.
             return LibraryIndex(tracks.sortedBy { it.root + "\u0000" + it.path }, HashMap(dirs), errors.toList())
         }
@@ -201,7 +208,17 @@ class Scanner(private val context: Context) {
 
         private fun partial() = LibraryIndex(tracks.toList(), HashMap(dirs), errors.toList() + "Reading canceled")
 
-        private fun report() = progress(stats.read.get(), stats.queued.get())
+        private fun report(force: Boolean = false) {
+            if (force) {
+                progress(stats.read.get(), stats.queued.get())
+                return
+            }
+            val now = SystemClock.elapsedRealtime()
+            val prev = lastReportMs.get()
+            if (now - prev >= 50L && lastReportMs.compareAndSet(prev, now)) {
+                progress(stats.read.get(), stats.queued.get())
+            }
+        }
 
         private fun submit(p: Pending) {
             outstanding.incrementAndGet()
@@ -211,7 +228,10 @@ class Scanner(private val context: Context) {
                 } catch (e: Throwable) {
                     failure = e
                 } finally {
-                    if (outstanding.decrementAndGet() == 0 || failure != null) synchronized(idle) { idle.notifyAll() }
+                    if (outstanding.decrementAndGet() == 0 || failure != null) {
+                        idleLock.lock()
+                        try { idleCond.signalAll() } finally { idleLock.unlock() }
+                    }
                 }
             }
         }
@@ -222,7 +242,7 @@ class Scanner(private val context: Context) {
             report()
             reads += readers.submit {
                 try {
-                    val m = resolver.openInputStream(Uri.parse(uri))!!.buffered(16 * 1024).use { FlacReader.read(it, size) }
+                    val m = resolver.openInputStream(uri.toUri())!!.buffered(16 * 1024).use { FlacReader.read(it, size) }
                     tracks += FlacReader.track(m, uri, root, path, size, modified)
                 } catch (e: Throwable) {
                     // OutOfMemoryError on a pathological file must not end the whole scan.
@@ -314,16 +334,85 @@ class Scanner(private val context: Context) {
 }
 
 object LibraryStore {
-    private fun file(context: Context) = File(context.filesDir, "library.json")
+    private const val MAGIC = 0x464C4B49 // "FLKI"
+    private const val BINARY_VERSION = 1
 
-    fun load(context: Context): LibraryIndex = try {
-        io.github.gap19.flacker.data.Durable.read(file(context))?.let { LibraryIndex.fromJson(JSONObject(it)) } ?: LibraryIndex.EMPTY
-    } catch (_: Exception) {
-        LibraryIndex.EMPTY
+    private fun binFile(context: Context) = File(context.filesDir, "library.bin")
+    private fun jsonFile(context: Context) = File(context.filesDir, "library.json")
+
+    internal fun encode(index: LibraryIndex): ByteArray {
+        val bytes = java.io.ByteArrayOutputStream()
+        java.io.DataOutputStream(bytes).use { out ->
+            with(ShelfStore) {
+                out.writeInt(MAGIC)
+                out.writeInt(BINARY_VERSION)
+                out.writeInt(index.version)
+                out.writeInt(index.tracks.size)
+                index.tracks.forEach { writeTrack(out, it) }
+                out.writeInt(index.errors.size)
+                index.errors.forEach { out.text(it) }
+                out.writeInt(index.dirs.size)
+                for ((dirKey, entries) in index.dirs) {
+                    out.text(dirKey)
+                    out.writeInt(entries.size)
+                    for (e in entries) {
+                        out.text(e.name)
+                        out.text(e.uri)
+                        out.writeBoolean(e.isDir)
+                        out.writeLong(e.size)
+                        out.writeLong(e.modified)
+                        out.text(e.id)
+                    }
+                }
+            }
+        }
+        return bytes.toByteArray()
     }
 
-    fun save(context: Context, index: LibraryIndex) =
-        io.github.gap19.flacker.data.Durable.write(file(context), index.toJson().toString())
+    internal fun decode(bytes: ByteArray): LibraryIndex =
+        java.io.DataInputStream(java.io.ByteArrayInputStream(bytes)).use { input ->
+            if (input.readInt() != MAGIC || input.readInt() != BINARY_VERSION) {
+                throw java.io.IOException("Unknown library format")
+            }
+            val version = input.readInt()
+            val tracks = List(input.readInt()) { ShelfStore.readTrack(input) }
+            val errors = List(input.readInt()) { input.readUTF() }
+            val dirCount = input.readInt()
+            val dirs = HashMap<String, List<Entry>>(dirCount * 2)
+            repeat(dirCount) {
+                val key = input.readUTF()
+                val entries = List(input.readInt()) {
+                    Entry(
+                        name = input.readUTF(),
+                        uri = input.readUTF(),
+                        isDir = input.readBoolean(),
+                        size = input.readLong(),
+                        modified = input.readLong(),
+                        id = input.readUTF(),
+                    )
+                }
+                dirs[key] = entries
+            }
+            LibraryIndex(tracks, dirs, errors, version)
+        }
+
+    fun load(context: Context): LibraryIndex {
+        io.github.gap19.flacker.data.Durable.readBytes(binFile(context))?.let { bytes ->
+            runCatching { return decode(bytes) }
+        }
+        return try {
+            io.github.gap19.flacker.data.Durable.read(jsonFile(context))
+                ?.let { LibraryIndex.fromJson(JSONObject(it)) } ?: LibraryIndex.EMPTY
+        } catch (_: Exception) {
+            LibraryIndex.EMPTY
+        }
+    }
+
+    fun save(context: Context, index: LibraryIndex) {
+        io.github.gap19.flacker.data.Durable.writeBytes(binFile(context), encode(index))
+        val legacy = jsonFile(context)
+        if (legacy.isFile) runCatching { legacy.delete() }
+    }
 }
 
 /** Albums in collection order; each album in playlist order, else disc, track and path. */
