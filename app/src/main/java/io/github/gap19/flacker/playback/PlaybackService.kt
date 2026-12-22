@@ -154,6 +154,7 @@ class PlaybackService : MediaSessionService() {
             androidx.media3.session.DefaultMediaNotificationProvider.Builder(this).build()
                 .apply { setSmallIcon(R.drawable.ic_notification) },
         )
+        setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
         @Suppress("DEPRECATION")
         val audioOnly = RenderersFactory { eventHandler, _, audioListener, _, _ ->
             arrayOf(
@@ -466,12 +467,23 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
 
+    /**
+     * Background playback continues while minimized or with the screen off (neither calls onTaskRemoved),
+     * but swiping FLACker away from the app switcher stops playback immediately and terminates the service.
+     */
     override fun onTaskRemoved(rootIntent: Intent?) {
-        val player = exoPlayer
-        if (player == null || !player.playWhenReady || player.mediaItemCount == 0) {
-            player?.let { store.save(it, sync = true) }
-            stopSelf()
+        stopCheckpoint()
+        sleepTimer.value = SleepTimerState()
+        exoPlayer?.let { p ->
+            cancelSleepTick(p)
+            p.playWhenReady = false
+            p.pause()
+            store.save(p, sync = true)
+            p.stop()
         }
+        AudioMeter.reset()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        pauseAllPlayersAndStopSelf()
     }
 
     override fun onDestroy() {

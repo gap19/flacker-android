@@ -3,6 +3,8 @@ package io.github.gap19.flacker.library
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.os.Build
 import android.util.LruCache
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -16,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -144,6 +147,16 @@ class Covers(private val context: Context, private val index: () -> LibraryIndex
                 stem.startsWith("medium") || stem.startsWith("disc") || stem.startsWith("cd") -> 3 to "Disc"
                 else -> 4 to "Image"
             }
+        }
+
+        /** Power-of-two `inSampleSize` keeping post-sample dimensions bounded even for huge high-DPI scans. */
+        internal fun computeSampleSize(width: Int, height: Int, maxEdge: Int): Int {
+            if (width <= 0 || height <= 0 || maxEdge <= 0) return 1
+            var sample = 1
+            val longest = maxOf(width, height)
+            while (longest / (sample * 2) >= maxEdge) sample *= 2
+            while ((width / sample).toLong() * (height / sample).toLong() > 32_000_000L) sample *= 2
+            return sample
         }
     }
 
@@ -406,39 +419,81 @@ class Covers(private val context: Context, private val index: () -> LibraryIndex
     fun scaled(bytes: ByteArray, size: Int): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        if (bounds.outWidth.toLong() * bounds.outHeight > 64_000_000L) return null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= size) sample *= 2
-        val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
-            ?: return null
-        val longest = maxOf(raw.width, raw.height)
-        if (longest <= size) return raw
-        val scale = size.toFloat() / longest
-        return raw.scale((raw.width * scale).toInt().coerceAtLeast(1), (raw.height * scale).toInt().coerceAtLeast(1))
-            .also { if (it != raw) raw.recycle() }
+        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+            val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, size)
+            val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+            if (raw != null) {
+                val longest = maxOf(raw.width, raw.height)
+                if (longest <= size) return raw
+                val scale = size.toFloat() / longest
+                return raw.scale((raw.width * scale).toInt().coerceAtLeast(1), (raw.height * scale).toInt().coerceAtLeast(1))
+                    .also { if (it != raw) raw.recycle() }
+            }
+        }
+        if (Build.VERSION.SDK_INT >= 28) {
+            return runCatching {
+                val src = ImageDecoder.createSource(ByteBuffer.wrap(bytes))
+                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = maxOf(w, h)
+                    if (longest > size) {
+                        val s = size.toFloat() / longest
+                        decoder.setTargetSize((w * s).toInt().coerceAtLeast(1), (h * s).toInt().coerceAtLeast(1))
+                    }
+                }
+            }.getOrNull()
+        }
+        return null
     }
 
-    /** Stream-decode a SAF document image directly at [size] without allocating a full-file ByteArray on the heap. */
-    private fun decodeDocumentScaled(uri: String, size: Int): Bitmap? = runCatching {
+    /**
+     * Stream-decode a SAF document image directly at [size] without allocating a full-file ByteArray.
+     * Uses ImageDecoder on API 28+ (EXIF orientation, CMYK JPEG, 16-bit PNG, single-pass downscaling),
+     * falling back to FileDescriptor BitmapFactory and finally byte-array decode.
+     */
+    private fun decodeDocumentScaled(uri: String, size: Int): Bitmap? {
         val parsed = uri.toUri()
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(parsed)?.use { s ->
-            BitmapFactory.decodeStream(s, null, bounds)
-        } ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
-        if (bounds.outWidth.toLong() * bounds.outHeight > 64_000_000L) return null
-        var sample = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= size) sample *= 2
-        val raw = context.contentResolver.openInputStream(parsed)?.use { s ->
-            BitmapFactory.decodeStream(s, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return null
-        val longest = maxOf(raw.width, raw.height)
-        if (longest <= size) return raw
-        val scale = size.toFloat() / longest
-        raw.scale((raw.width * scale).toInt().coerceAtLeast(1), (raw.height * scale).toInt().coerceAtLeast(1))
-            .also { if (it != raw) raw.recycle() }
-    }.getOrNull()
+        if (Build.VERSION.SDK_INT >= 28) {
+            val decoded = runCatching {
+                val src = ImageDecoder.createSource(context.contentResolver, parsed)
+                ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    val longest = maxOf(w, h)
+                    if (longest > size) {
+                        val s = size.toFloat() / longest
+                        decoder.setTargetSize((w * s).toInt().coerceAtLeast(1), (h * s).toInt().coerceAtLeast(1))
+                    }
+                }
+            }.getOrNull()
+            if (decoded != null) return decoded
+        }
+        val fdDecoded = runCatching {
+            context.contentResolver.openFileDescriptor(parsed, "r")?.use { pfd ->
+                val fd = pfd.fileDescriptor
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFileDescriptor(fd, null, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@use null
+                val sample = computeSampleSize(bounds.outWidth, bounds.outHeight, size)
+                val raw = BitmapFactory.decodeFileDescriptor(
+                    fd,
+                    null,
+                    BitmapFactory.Options().apply { inSampleSize = sample },
+                ) ?: return@use null
+                val longest = maxOf(raw.width, raw.height)
+                if (longest <= size) raw else {
+                    val s = size.toFloat() / longest
+                    raw.scale((raw.width * s).toInt().coerceAtLeast(1), (raw.height * s).toInt().coerceAtLeast(1))
+                        .also { if (it != raw) raw.recycle() }
+                }
+            }
+        }.getOrNull()
+        if (fdDecoded != null) return fdDecoded
+        return read(uri, 64 * 1024 * 1024)?.let { scaled(it, size) }
+    }
 
     /** Bounded concurrent decode (<= 2 workers) for booklet pages and cached thumbnails. */
     suspend fun loadGalleryBitmap(source: GallerySource, maxEdge: Int): Bitmap? {
@@ -475,9 +530,10 @@ class Covers(private val context: Context, private val index: () -> LibraryIndex
         val out = ArrayList<Entry>()
         fun walk(dir: String, depth: Int) {
             for (e in idx.children(t.root, dir)) {
+                if (e.name.startsWith(".")) continue
                 val lower = e.name.lowercase(Locale.ROOT)
                 if (e.isDir) {
-                    if (depth < 5 && !e.name.startsWith(".") && (depth > 0 || lower in EXTRA_DIRS)) {
+                    if (depth < 5 && (depth > 0 || lower in EXTRA_DIRS)) {
                         walk(if (dir.isEmpty()) e.name else "$dir/${e.name}", depth + 1)
                     }
                 } else {

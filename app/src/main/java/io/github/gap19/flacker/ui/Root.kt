@@ -169,6 +169,7 @@ private fun App(model: AppModel) {
 
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = LocalFocusManager.current
+    val context = LocalContext.current
     LaunchedEffect(screen) { keyboard?.hide(); focus.clearFocus() }
     BackHandler(enabled = model.stack.size > 1) { model.back() }
     BackHandler(enabled = model.stack.size <= 1 && (searching || searchInput.isNotEmpty())) {
@@ -204,6 +205,11 @@ private fun App(model: AppModel) {
                 event.isCtrlPressed && !event.isShiftPressed && k == Key.F -> { searching = true; true }
                 event.isCtrlPressed && !event.isShiftPressed && k == Key.O -> { openFile(); true }
                 event.isCtrlPressed && k == Key.Comma -> { model.open(Screen.Preferences); true }
+                event.isCtrlPressed && !event.isShiftPressed && k == Key.Q -> {
+                    model.stopForExit()
+                    (context as? android.app.Activity)?.finishAndRemoveTask()
+                    true
+                }
                 event.isCtrlPressed && k == Key.J && player.current != null -> {
                     model.open(Screen.Now, CoverOrigin.MINI_PLAYER); true
                 }

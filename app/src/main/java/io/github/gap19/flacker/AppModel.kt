@@ -581,6 +581,13 @@ class AppModel(app: Application, saved: androidx.lifecycle.SavedStateHandle) : A
         }
     }
 
+    fun stopForExit() {
+        controller?.run {
+            pause()
+            stop()
+        }
+    }
+
     /** Manual Next advances even under Repeat One (handled uniformly in PlaybackService). */
     fun next() {
         controller?.seekToNext()

@@ -127,6 +127,16 @@ class ParityTest {
         assertEquals(5 to "Document", Covers.galleryCategory("album.txt"))
     }
 
+    @Test fun computeSampleSizeBoundsMemoryForHugeBookletScans() {
+        val sampleLarge = Covers.computeSampleSize(12_000, 12_000, 2048)
+        assertEquals(4, sampleLarge)
+        assertTrue((12_000 / sampleLarge).toLong() * (12_000 / sampleLarge) <= 32_000_000L)
+
+        val sampleThumb = Covers.computeSampleSize(16_000, 12_000, 160)
+        assertEquals(64, sampleThumb)
+        assertEquals(1, Covers.computeSampleSize(800, 800, 2048))
+    }
+
     @Test fun filterSummaryAndPrecomputedAlbumSorting() {
         val f = Filter(genre = "Jazz", year = "1994", originalYear = true, quality = 1, favorites = true)
         assertEquals("Jazz · Original 1994 · Hi-Res · Favorites", f.summary())
